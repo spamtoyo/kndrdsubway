@@ -27,6 +27,12 @@ export const TRACK = {
 };
 export const CAMERA = { back: 4.9, up: 2.75, ahead: 5, fov: 53, follow: 0.28 };
 export const SWIPE = { px: 24, ms: 350 };
+/** What each quality level draws. `near` is where distance models take over, `ahead` how far the street is drawn. */
+export const DETAIL = {
+  desktop: { pixelRatio: 1.5, near: 60, shadow: 60, ahead: 118, liteRunners: false },
+  phone: { pixelRatio: 1.5, near: 28, shadow: 26, ahead: 106, liteRunners: true },
+  low: { pixelRatio: 1, near: 20, shadow: 0, ahead: 88, liteRunners: true },
+};
 export const RENDER = { pixelRatio: 1.5, lowPixelRatio: 1, petals: 90, petalsLow: 24 };
 export const speedAt = (s: number) => Math.min(SPEED.cap, SPEED.start + Math.max(0, s) * SPEED.per);
 export const laneX = (l: number) => l * ROAD.lane;

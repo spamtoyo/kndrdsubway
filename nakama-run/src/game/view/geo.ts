@@ -4,6 +4,12 @@ export type Vec = [number, number, number];
 export interface GeoOpts { r?: Vec; s?: Vec; glow?: number; tint?: boolean; /** atlas rect in 1/8 cells: col,row,w,h */ tex?: readonly number[]; cut?: boolean; bone?: number; seg?: number; seg2?: number; d?: number; arc?: number; open?: boolean; tile?: [number, number] }
 const COL = new Map<string, THREE.Color>(), color = (h: string) => { let c = COL.get(h); if (!c) COL.set(h, (c = new THREE.Color(h))); return c; };
 const M = new THREE.Matrix4(), NM = new THREE.Matrix3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), S = new THREE.Vector3(), v = new THREE.Vector3();
+/** Pack attributes: 80 → 44 bytes a vertex, which matters most on phone GPUs. */
+export function compact(g: THREE.BufferGeometry, rig = false): THREE.BufferGeometry {
+  const n = g.attributes.position!.count, wide = <T extends Int8Array | Uint8Array | Uint16Array>(name: string, out: T, k: (v: number) => number) => { const a = g.attributes[name]!; for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) out[i * 4 + c] = k(a.getComponent(i, c)); return out; }, s8 = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 127), u8 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+  for (const k of ['normal', 'aSm']) g.setAttribute(k, new THREE.BufferAttribute(wide(k, new Int8Array(n * 4), s8), 4, true)); g.setAttribute('aCol', new THREE.BufferAttribute(wide('aCol', new Uint8Array(n * 4), u8), 4, true)); g.setAttribute('aFx', new THREE.Float16BufferAttribute(wide('aFx', new Uint16Array(n * 4), THREE.DataUtils.toHalfFloat), 4));
+  if (rig) g.setAttribute('aSkin', new THREE.BufferAttribute(wide('aSkin', new Uint8Array(n * 4), (v) => v), 4)); else g.deleteAttribute('aSkin'); return g;
+}
 export class Geo {
   p: number[] = []; n: number[] = []; sm: number[] = []; c: number[] = []; fx: number[] = []; uv: number[] = []; b: number[] = []; // joint pairs and weight
   i: number[] = []; bone = 0; /** group offset applied to everything added */ at: Vec = [0, 0, 0]; spin = 0; /** keep bevels on thin parts (characters) */ fine = false;

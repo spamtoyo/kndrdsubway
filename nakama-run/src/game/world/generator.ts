@@ -4,7 +4,7 @@ import { DISTRICTS, POWER, RUNNER, TRACK, districtAt, laneX, speedAt } from '../
 import { clamp, lerp, rng, type Rng } from '../rng';
 import { newBody } from '../sim/body';
 import { SHAPES, frontOf, sweepOf, type Kind, type Obstacle, type Pickup, type PickupKind } from '../sim/objects';
-import { search } from './routes';
+import { searchSteps } from './routes';
 const LANES = [-1, 0, 1];
 export class Track {
   obstacles: Obstacle[] = []; pickups: Pickup[] = []; r: Rng; id = 1; cursor = 0; open = 0; rejected = 0; patterns = 0;
@@ -24,7 +24,11 @@ export class Track {
     this.coins(1, 49, 53, (s) => Math.min(0.85, ((s - 48) / 4) * 0.85)); this.decisions.push({ s: 48, end: 55.4, type: 'opening' }); this.cursor = 78; this.open = 0;
   }
   gap(s: number) { const v = this.speed(s); return v * lerp(TRACK.gapSlow, TRACK.gapFast, clamp((v - 8) / 8)); }
-  extend(to: number) { if (this.cursor >= to) return; while (this.cursor < to) this.next(); this.obstacles.sort((a, b) => a.s - b.s); this.pickups.sort((a, b) => a.s - b.s); }
+  private job: Generator<void, void, void> | null = null;
+  /** Finish the track up to `to` now. */
+  extend(to: number) { while (this.job || this.cursor < to) this.work(1e9); }
+  /** Advance the next pattern by a few steps. The result does not depend on how the work is sliced. */
+  work(steps: number) { this.job ||= this.next(); while (steps-- > 0) if (this.job.next().done) { this.job = null; this.obstacles.sort((a, b) => a.s - b.s); this.pickups.sort((a, b) => a.s - b.s); return; } }
   prune(before: number) { const cut = <T extends { s: number }>(a: T[]) => { let i = 0; while (i < a.length && a[i]!.s < before) i++; if (i) a.splice(0, i); }; cut(this.obstacles); cut(this.pickups); while (this.decisions.length && this.decisions[0]!.end < before) this.decisions.shift(); this.reserves = this.reserves.filter((r) => r[1] > before); }
 
   /** If [a, b] touches a stretch that must stay clear, returns where that stretch ends. */
@@ -34,12 +38,13 @@ export class Track {
     for (const [p, q] of this.reserves) if (a < q && b > p) e = Math.max(e, q);
     return e;
   }
-  private next() {
-    const s = this.cursor, D = DISTRICTS[districtAt(s)]!, type = this.r.weighted(D.mix), v = this.speed(s), n0 = this.obstacles.length, p0 = this.pickups.length, open0 = this.open;
+  private *next(): Generator<void, void, void> {
+    const s = this.cursor, D = DISTRICTS[districtAt(s)]!, type = this.r.weighted(D.mix), v = this.speed(s), id0 = this.id, open0 = this.open;
     const plan = this.build(type, s, D.low as Kind[], D.bar as Kind[], v), clearTo = this.blocked(s - 1, plan.end + 1);
-    if (clearTo) { this.obstacles.length = n0; this.pickups.length = p0; this.open = open0; this.straight(s, clearTo + 1); return; }
+    const undo = () => { this.obstacles = this.obstacles.filter((o) => o.id < id0); this.pickups = this.pickups.filter((p) => p.id < id0); }; // by id: old ones may be pruned meanwhile
+    if (clearTo) { undo(); this.open = open0; this.straight(s, clearTo + 1); return; }
     const from = s - v * 1.15, near = this.obstacles.filter((o) => o.s + o.shape.len > from - 2), starts = LANES.map((l) => newBody(l, from));
-    if (search(starts, near, plan.end + v * 0.25, this.speed).mask !== 7) { this.obstacles.length = n0; this.pickups.length = p0; this.rejected++; this.straight(s, s + 12); return; }
+    const found = yield* searchSteps(starts, near, plan.end + v * 0.25, this.speed); if (found.mask !== 7) { undo(); this.rejected++; this.straight(s, s + 12); return; }
     this.patterns++; this.decisions.push({ s, end: plan.end, type });
     const g = this.gap(plan.end); this.extras(plan.end + g * 0.42); this.cursor = plan.end + g;
   }

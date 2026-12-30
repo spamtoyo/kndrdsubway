@@ -27,7 +27,7 @@ export class Sim {
   step(act: Action = '') {
     if (this.phase !== 'run') return; const b = this.body, T = this.track; this.time += TICK;
     this.speed = this.speedFn(b.s) * (this.rescueT > 0 ? CHASE.rescueSpeed : this.stumble > 0 ? CHASE.stumbleSpeed : 1);
-    T.extend(b.s + TRACK.ahead); T.prune(b.s - TRACK.behind);
+    if (T.cursor < b.s + TRACK.ahead) T.extend(b.s + TRACK.ahead); else if (T.cursor < b.s + TRACK.ahead + 50) T.work(2); T.prune(b.s - TRACK.behind);
     this.near.length = 0; for (const o of T.obstacles) { if (o.s > b.s + 70) break; this.near.push(o); }
     const fly = this.power.koi > 0, s0 = b.s, o = stepBody(b, this.rescueT > 0 ? '' : act, this.near, this.speed, TICK, { fly, immune: this.safe || fly, jump: this.power.geta > 0 ? POWER.getaJump : 1 }, this.out);
     if (o.lane) this.emit({ t: 'lane', dir: o.lane }); if (o.jumped) this.emit({ t: 'jump' }); if (o.landed) this.emit({ t: 'land' }); if (o.slid) this.emit({ t: 'slide' });

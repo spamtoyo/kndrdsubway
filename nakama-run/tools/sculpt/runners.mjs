@@ -86,4 +86,6 @@ function runnerB() {
   return P;
 }
 void flip; void region; void sqrt; void HAIR;
-for (const [n, f] of [['a', runnerA], ['b', runnerB]].filter((q) => !process.argv[2] || process.argv[2] === q[0])) { const t = Date.now(), m = await bake(f()), b = pack(m); writeFileSync(new URL(`../../src/game/view/models/runner-${n}.bin`, import.meta.url), b); console.log(`runner-${n}: ${m.tris} triangles, ${m.verts} vertices, ${(b.length / 1024) | 0} kB, ${((Date.now() - t) / 1000).toFixed(1)} s`); }
+for (const [n, f] of [['a', runnerA], ['b', runnerB]].filter((q) => !process.argv[2] || process.argv[2] === q[0])) {
+  const parts = f(); for (const [suffix, light] of [['', 1], ['-lite', 0.3]]) { const m = await bake(suffix ? parts.filter((p) => !['hole', 'stud', 'gapEdge', 'armZip'].includes(p.name)) : parts, { light }), b = pack(m); writeFileSync(new URL(`../../src/game/view/models/runner-${n}${suffix}.bin`, import.meta.url), b); console.log(`runner-${n}${suffix}: ${m.tris} triangles, ${(b.length / 1024) | 0} kB`); }
+}

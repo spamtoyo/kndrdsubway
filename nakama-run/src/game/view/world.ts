@@ -5,9 +5,9 @@ import { frontOf } from '../sim/objects';
 import type { Sim } from '../sim/sim';
 import { propAtlas } from './art2d';
 import type { Glows } from './fx';
-import { DARUMA } from './props';
-import { geometryFor, propOptions } from './registry';
-import { BEND, FINISH, NOISE, Pool, THREE, U } from './toon';
+import { DARUMA, PROPS } from './props';
+import { forgetModels, modelsFor, propOptions } from './registry';
+import { BEND, FINISH, LOD, NOISE, Pool, THREE, U } from './toon';
 const L = TRACK.district, LAP = TRACK.lap, C = (h: string) => new THREE.Color(h), PI = Math.PI;
 interface Row { every: number; x: number; pick: (string | null)[]; side?: 1 | -1; off?: number }
 /** Side scenery per district: a prop every `every` metres at `x` from the centre line. Nothing sits inside the 7.2 m road. */
@@ -23,17 +23,17 @@ GLOW.hatch = GLOW.tuner!;
 const PAL = DISTRICTS.map((d) => ({ d, top: C(d.sky[0]), mid2: C(d.sky[1]), low: C(d.sky[2]), mist: C(d.mist), light: C(d.light), mid: C(d.mid), shade: C(d.shade), cloud: C(d.cloud), sunC: C(d.sun.color) }));
 export const BRIDGES = [87, 189];
 export class World {
-  readonly pools = new Map<string, Pool>(); private glows!: Glows; private atlas = propAtlas(); private sky: THREE.Mesh; private ground: THREE.Mesh; private su: Record<string, THREE.IUniform>; private uZ = { value: 0 }; private uSun = { value: new THREE.Vector4(0, 0.1, 0.05, 0) }; shadows = true; ahead = 118; bend = 0;
+  readonly pools = new Map<string, Pool>(); private glows!: Glows; readonly atlas = propAtlas(); private sky: THREE.Mesh; private ground: THREE.Mesh; private su: Record<string, THREE.IUniform>; private uZ = { value: 0 }; private uSun = { value: new THREE.Vector4(0, 0.1, 0.05, 0) }; shadows = true; ahead = 118; bend = 0;
   constructor(readonly scene: THREE.Scene) {
     U.uAtlas.value = this.atlas; const v = () => ({ value: C('#fff') });
     this.su = { uTop: v(), uMid2: v(), uLow: v(), uCloud: v(), uSunC: v(), uSun: this.uSun, uTime: U.uTime, uMist: U.uMist, uShade: U.uShade, uFoil: U.uFoil };
-    this.sky = new THREE.Mesh(new THREE.SphereGeometry(400, 28, 18), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: this.su, vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);}', fragmentShader: `uniform vec3 uTop,uMid2,uLow,uCloud,uSunC,uMist,uShade;uniform vec4 uSun;uniform float uTime;varying vec3 vP;${NOISE}
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(400, 28, 18), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: this.su, vertexShader: 'varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.);gl_Position.z=gl_Position.w*.99999;}', fragmentShader: `uniform vec3 uTop,uMid2,uLow,uCloud,uSunC,uMist,uShade;uniform vec4 uSun;uniform float uTime;varying vec3 vP;${NOISE}
 void main(){vec3 d=normalize(vP);float e=d.y,az=atan(d.x,-d.z);vec3 c=mix(uLow,uMid2,smoothstep(.02,.24,e));c=mix(c,uTop,smoothstep(.2,.7,e));
 if(uSun.w>0.){vec2 g=vec2(az*42.,e*60.),i=floor(g),f=fract(g)-.5-(vec2(h21(i+3.),h21(i+7.))-.5)*.6;c+=uSun.w*step(.9,h21(i))*smoothstep(.11,.03,length(f))*smoothstep(.12,.4,e)*(.6+.4*sin(uTime*2.+h21(i)*60.));}
 vec2 s=vec2((az-uSun.x)*.95,e-uSun.y);float r=length(s)/uSun.z;c=mix(c,uSunC,.6*exp(-r*r*.05));float cl=fbm(vec2(az*2.1+uTime*.004,e*9.)),k=1.-abs(e-.24)*1.6;float cm=smoothstep(.54,.56,cl*k),cs=smoothstep(.54,.56,fbm(vec2(az*2.1+uTime*.004+.03,e*9.-.3))*k);c=mix(c,mix(mix(uCloud,uMid2,.45),uCloud,cs),cm*.85);
 float disc=smoothstep(1.02,.99,r);float cr=smoothstep(.52,.56,vn(s/uSun.z*2.6+4.))*.09*step(.3,uSun.w);c=mix(c,uSunC*(1.-cr),disc);
 for(int j=0;j<2;j++){float q=float(j),h=.05-q*.018+.05*vn(vec2(az*(3.+q*2.)+q*17.,1.))+.01*vn(vec2(az*36.,q));c=mix(c,mix(mix(uMist,uShade,.36-q*.12),uMist,.3),smoothstep(h+.002,h-.002,e));}
-c=mix(c,uMist,smoothstep(.045,-.02,e));gl_FragColor=vec4(c*(.975+.03*h21(gl_FragCoord.xy*.71)),1.);}` })); this.sky.frustumCulled = false; this.sky.renderOrder = -10;
+c=mix(c,uMist,smoothstep(.045,-.02,e));gl_FragColor=vec4(c*(.975+.03*h21(gl_FragCoord.xy*.71)),1.);}` })); this.sky.frustumCulled = false; this.sky.renderOrder = 7; // last, so it only shades the pixels nothing else covers
     const g = new THREE.PlaneGeometry(240, 150, 12, 100); g.rotateX(-PI / 2); g.translate(0, 0, -62); const W = (ROAD.width / 2).toFixed(2), D = (ROAD.lane / 2).toFixed(2);
     this.ground = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...U, uZ: this.uZ }, vertexShader: `uniform float uZ;varying vec3 vW;varying float vD;${BEND}void main(){vec3 p=position;p.z+=uZ;vW=p;vec3 b=bend(p);vD=distance(b,uCam);gl_Position=projectionMatrix*viewMatrix*vec4(b,1.);}`, fragmentShader: `uniform vec3 uLight,uMid;uniform float uGlow;varying vec3 vW;varying float vD;${FINISH}
 float ln(float d,float w){float f=fwidth(d)*.8+.0001;return 1.-smoothstep(w-f,w+f,abs(d));}
@@ -49,10 +49,15 @@ else if(id==1){bool br=(ls>87.&&ls<109.)||(ls>189.&&ls<211.);if(br&&ax<4.){float
   if(ax>${W}){vec3 gr=mix(vec3(.55,.62,.32),vec3(.62,.69,.38),step(.52,vn(vec2(x,s)*1.1)));gr=mix(gr,vec3(.48,.55,.28),step(.74,vn(vec2(x,s)*2.6)));c=mix(vec3(.90,.85,.77),gr,smoothstep(.2,.3,ax-${W}-.5+.7*vn(vec2(s*.6,x*.5))));}}}
 else{float st=s/1.2,f=fract(st);c=tile(vec2((x+${W})/1.8,st),vec3(.70,.655,.67),vec3(.42,.38,.42),.5,far);c*=mix(1.,1.13,smoothstep(.7,.72,f));c=mix(c,vec3(.37,.33,.38),(1.-smoothstep(0.,.09+fwidth(st),f))*(.4+.6*far));c=mix(c,vec3(.83,.79,.79),ln(ax-${D},.09));c=mix(c,vec3(.5,.45,.48),ln(ax-${D}-.1,.018)*far);if(ax>${W}){c=mix(vec3(.40,.43,.33),vec3(.47,.5,.36),step(.5,vn(vec2(x,s)*1.2)));c=mix(c,vec3(.93,.66,.72),step(.8,vn(vec2(x,s)*3.1))*.6);}}
 if(id<2)c=mix(c,vec3(.97,.74,.79),step(.965,vn(vec2(x,s)*4.7))*step(2.,ax)*.8);
-c*=mix(mix(uMid,uLight,.86),vec3(1.),glow*uGlow);gl_FragColor=vec4(finish(c,vW,vD,.7),1.);}` })); this.ground.frustumCulled = false; scene.add(this.sky, this.ground);
+c*=mix(mix(uMid,uLight,.86),vec3(1.),glow*uGlow);gl_FragColor=vec4(finish(c,vW,vD,.7),1.);}` })); this.ground.frustumCulled = false; this.ground.renderOrder = 6; scene.add(this.sky, this.ground);
   }
-  pool(n: string) { let p = this.pools.get(n); if (!p) { const o = propOptions(n), make = (g: THREE.BufferGeometry) => { const q = new Pool(g, o.cap || 16, o); q.begin(); this.scene.add(q.group); return q; }; p = make(geometryFor(n, (g) => { const old = this.pools.get(n); if (old) { this.scene.remove(old.group); old.dispose(); } this.pools.set(n, make(g)); })); this.pools.set(n, p); } return p; }
-  put(n: string, x: number, y: number, z: number, ry = 0, s = 1, tint = '') { if (n === 'sakura' && z < U.uCam.value.z - 38) n = 'sakuraLow'; this.pool(n).put(x, y, z, ry, s, tint); const G = GLOW[n]; if (G) { const c = Math.cos(ry), q = Math.sin(ry); for (const [a, b, d, r, h] of G) this.glows.put(x + a * c + d * q, y + b, z - a * q + d * c, r, h); } }
+  private asked = new Set<string>(); private gone = false; fresh: Pool[] = [];
+  /** The pool for a prop, or null for the moment before its model is ready. */
+  pool(n: string): Pool | null { const p = this.pools.get(n); if (p) return p; void this.prepare(n); return null; }
+  async prepare(n: string) { if (this.asked.has(n)) return; this.asked.add(n); const [near, far] = await modelsFor(n); if (this.gone) return; const o = propOptions(n), p = new Pool(near, far, o.cap || 16, o); p.begin(); this.scene.add(p.group); this.pools.set(n, p); this.fresh.push(p); }
+  /** Build everything while the title is up, a little at a time, so nothing has to be made mid-run. */
+  async prepareAll(first: string[], breathe: () => Promise<void>) { for (const n of first) { await this.prepare(n); } const rest = Object.keys(PROPS).filter((n) => !this.asked.has(n) && n !== 'lantern'); return { first: true, rest: (async () => { for (const n of rest) { await breathe(); if (this.gone) return; await this.prepare(n); } })() }; }
+  put(n: string, x: number, y: number, z: number, ry = 0, s = 1, tint = '') { if (n === 'sakura' && z < U.uCam.value.z - Math.min(38, LOD.near)) n = 'sakuraLow'; this.pool(n)?.put(x, y, z, ry, s, tint); const G = GLOW[n]; if (G) { const c = Math.cos(ry), q = Math.sin(ry); for (const [a, b, d, r, h] of G) this.glows.put(x + a * c + d * q, y + b, z - a * q + d * c, r, h); } }
   begin(g: Glows) { this.glows = g; g.begin(); for (const p of this.pools.values()) p.begin(); }
   end() { for (const p of this.pools.values()) p.end(this.shadows); this.glows.end(); }
   /** o = world origin in track metres, so z = -(s - o) */
@@ -68,10 +73,10 @@ c*=mix(mix(uMid,uLight,.86),vec3(1.),glow*uGlow);gl_FragColor=vec4(finish(c,vW,v
   track(sim: Sim, rs: number, o: number, t: number) {
     const far = rs + this.ahead;
     for (const q of sim.track.obstacles) { if (q.s > far) break; const f = q.dead && q.struck ? q.s : frontOf(q, rs), x = laneX(q.lane), z = -(f - o); if (f + q.shape.len < rs - 9) continue;
-      if (q.kind === 'daruma') { const c = DARUMA[q.v > 0.94 ? 3 : Math.floor(q.v * 3.19) % 3]!, P = this.pool('daruma'); if (q.dead) { if (!q.struck) continue; const u = sim.time - q.struck, hop = u < 0.4 ? Math.sin((u / 0.4) * PI) * 0.5 : 0, rock = u < 0.4 ? u * 3.2 : 1.3 * Math.cos((u - 0.4) * 8) * Math.exp(-(u - 0.4) * 2.6); P.put(x, 0.38 + hop, -(rs + 0.9 + Math.min(u, 0.4) * 2 - u * sim.speed * 0.25 - o), 0, 1, c, 0, rock); } else { const roll = rs > q.s - 40 ? -(q.s - f) / 0.38 : 0; P.put(x, 0.38, z - 0.38, 0, 1, c, -roll); } continue; }
-      if (q.dead) { if (!q.struck) continue; const u = sim.time - q.struck; if (u > 1.2) continue; this.pool(q.kind).put(x, Math.sin(Math.min(1, u * 1.6) * PI) * 0.7, z - u * 7, u * 1.5, 1, '', -u * 4.5); continue; }
+      if (q.kind === 'daruma') { const c = DARUMA[q.v > 0.94 ? 3 : Math.floor(q.v * 3.19) % 3]!, P = this.pool('daruma'); if (q.dead) { if (!q.struck) continue; const u = sim.time - q.struck, hop = u < 0.4 ? Math.sin((u / 0.4) * PI) * 0.5 : 0, rock = u < 0.4 ? u * 3.2 : 1.3 * Math.cos((u - 0.4) * 8) * Math.exp(-(u - 0.4) * 2.6); P?.put(x, 0.38 + hop, -(rs + 0.9 + Math.min(u, 0.4) * 2 - u * sim.speed * 0.25 - o), 0, 1, c, 0, rock); } else { const roll = rs > q.s - 40 ? -(q.s - f) / 0.38 : 0; P?.put(x, 0.38, z - 0.38, 0, 1, c, -roll); } continue; }
+      if (q.dead) { if (!q.struck) continue; const u = sim.time - q.struck; if (u > 1.2) continue; this.pool(q.kind)?.put(x, Math.sin(Math.min(1, u * 1.6) * PI) * 0.7, z - u * 7, u * 1.5, 1, '', -u * 4.5); continue; }
       const n = q.kind === 'tuner' && q.v > 0.5 ? 'hatch' : q.kind, y = q.shape.move && rs > q.s - q.shape.move.wake ? Math.abs(Math.sin(t * 17 + q.v * 9)) * 0.02 : 0; this.put(n, x, y, z); }
-    const coins = this.pool('coin'); for (const p of sim.track.pickups) { if (p.s > far) break; if (p.got || p.s < rs - 0.7) continue; const z = -(p.s - o); if (p.kind === 'coin') { if (p.s < rs + 60 && !(p.s < sim.partner.s + 0.55 && Math.abs(p.x - sim.partner.x) < 0.8)) coins.put(p.x, p.y, z, t * 2.6 + p.s * 0.2, p.pull ? 0.8 : 1); } else { const y = p.y + 0.12 + Math.sin(t * 3 + p.s) * 0.08; this.pool(p.kind).put(p.x, y, z, p.kind === 'koi' ? 0.5 + Math.sin(t) * 0.4 : t * 1.6, 1.2); this.glows.put(p.x, y, z, 2.4, '#F2A9B4'); } }
+    const coins = this.pool('coin'); for (const p of sim.track.pickups) { if (p.s > far) break; if (p.got || p.s < rs - 0.7) continue; const z = -(p.s - o); if (p.kind === 'coin') { if (p.s < rs + 60 && !(p.s < sim.partner.s + 0.55 && Math.abs(p.x - sim.partner.x) < 0.8)) coins?.put(p.x, p.y, z, t * 2.6 + p.s * 0.2, p.pull ? 0.8 : 1); } else { const y = p.y + 0.12 + Math.sin(t * 3 + p.s) * 0.08; this.pool(p.kind)?.put(p.x, y, z, p.kind === 'koi' ? 0.5 + Math.sin(t) * 0.4 : t * 1.6, 1.2); this.glows.put(p.x, y, z, 2.4, '#F2A9B4'); } }
   }
   follow(cam: THREE.Camera, s: number, bendScale: number) {
     this.uZ.value = Math.round(cam.position.z / 1.5) * 1.5 + 2; const q = Math.max(0, s) / L, k = Math.floor(q), f = q - k, w = 24 / L, t = f > 1 - w ? smooth((f - 1 + w) / w) : 0, a = PAL[k % 4]!, b = PAL[(k + 1) % 4]!, m = (u: THREE.IUniform, n: 'top' | 'mid2' | 'low' | 'mist' | 'light' | 'mid' | 'shade' | 'cloud' | 'sunC') => (u.value as THREE.Color).copy(a[n]).lerp(b[n], t), z = (g: (d: typeof a.d) => number) => lerp(g(a.d), g(b.d), t);
@@ -79,5 +84,5 @@ c*=mix(mix(uMid,uLight,.86),vec3(1.),glow*uGlow);gl_FragColor=vec4(finish(c,vW,v
     U.uGlow.value = z((d) => d.glow); U.uLift.value = z((d) => d.lift); U.uFog.value.set(z((d) => d.fog[0]), Math.min(z((d) => d.fog[1]), this.ahead + 4)); this.uSun.value.set(z((d) => d.sun.az), z((d) => d.sun.el), z((d) => d.sun.size), z((d) => d.stars));
     this.bend = z((d) => d.bend) * clamp(f < 0.06 ? f / 0.06 : 1); U.uBend.value.set(Math.sin(s * 0.021) * 0.0022 * this.bend * bendScale, 0.00012);
   }
-  dispose() { for (const p of this.pools.values()) p.dispose(); this.pools.clear(); this.atlas.dispose(); for (const m of [this.sky, this.ground]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }
+  dispose() { this.gone = true; forgetModels(); for (const p of this.pools.values()) p.dispose(); this.pools.clear(); this.atlas.dispose(); for (const m of [this.sky, this.ground]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }
 }

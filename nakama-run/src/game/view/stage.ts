@@ -1,12 +1,12 @@
 // Renderer, camera and the staging of the title, the run and the results.
-import { CAMERA, CHASE, PALETTE as K, RENDER, TRACK, laneX, type LeadId } from '../config';
+import { CAMERA, CHASE, DETAIL, PALETTE as K, RENDER, TRACK, laneX, type LeadId } from '../config';
 import { clamp, damp, lerp, smooth } from '../rng';
 import { frontOf } from '../sim/objects';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Face } from './art2d';
 import { Burst, Glows, Overlay, Petals, Sumi } from './fx';
 import { ProceduralRunner, type Clip, type RunnerView } from './runners';
-import { THREE, U, disposeMaterials } from './toon';
+import { LOD, THREE, U, disposeMaterials } from './toon';
 import { World } from './world';
 export type Mode = 'title' | 'run' | 'over' | 'results';
 export interface Settings { quality: 'high' | 'low'; reduced: boolean }
@@ -15,16 +15,22 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export class Stage {
   readonly r: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(CAMERA.fov, 1, 0.1, 800); readonly world: World; readonly run: Record<LeadId, RunnerView>; mute = false; readonly ready: Promise<void>;
   private petals = new Petals(RENDER.petals); readonly burst = new Burst(); private glows = new Glows(); private sumi = new Sumi(); private overlay = new Overlay(); private chevron: THREE.Mesh;
-  private time = 0; private pos = V(); private look = V(); private origin = 0; private shake = 0; private stumbleDir = 1; private face: Face | null = null; private faceT = 0; private level = 0; private sumiZ = 2.4; private wash = 0; private hold = 0; private shieldPop = 0; private set: Settings = { quality: 'high', reduced: false }; private asp = 1; private pr = 1; private slow = 0; private begun = 0; private cut = true; private lean = 0; private give = 0;
+  private time = 0; private pos = V(); private look = V(); private origin = 0; private shake = 0; private stumbleDir = 1; private face: Face | null = null; private faceT = 0; private level = 0; private sumiZ = 2.4; private wash = 0; private hold = 0; private shieldPop = 0; private set: Settings = { quality: 'high', reduced: false }; private asp = 1; private pr = 1; private begun = 0; private cut = true; private lean = 0; private lite = false; private give = 0;
   constructor(canvas: HTMLCanvasElement) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' }); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.setClearColor('#F8C9BC');
-    this.world = new World(this.scene); this.run = { a: new ProceduralRunner('a'), b: new ProceduralRunner('b') }; this.ready = Promise.all([this.run.a.ready, this.run.b.ready]).then(() => undefined); this.scene.add(this.run.a.group, this.run.b.group, this.sumi.group); for (const o of [this.petals, this.burst, this.glows, this.overlay]) this.scene.add(o.mesh);
+    this.world = new World(this.scene); this.run = { a: new ProceduralRunner('a', this.world.atlas), b: new ProceduralRunner('b', this.world.atlas) }; const breathe = () => new Promise<void>((r) => setTimeout(r, 12)); this.ready = Promise.all([this.run.a.ready, this.run.b.ready, this.world.prepareAll(['latticeShop', 'cornerCafe', 'tallShop', 'sakura', 'sakuraLow', 'lanternString', 'arcade', 'planter', 'pole', 'youngSakura', 'vendSide', 'coin', 'hurdle', 'ramp', 'truck'], breathe)]).then(() => undefined); this.scene.add(this.run.a.group, this.run.b.group, this.sumi.group); for (const o of [this.petals, this.burst, this.glows, this.overlay]) this.scene.add(o.mesh);
     const s = new THREE.Shape(); ([[0, 0.62], [0.62, -0.02], [0.62, -0.34], [0, 0.26], [-0.62, -0.34], [-0.62, -0.02]] as [number, number][]).forEach((p, i) => (i ? s.lineTo(...p) : s.moveTo(...p))); const g = new THREE.ShapeGeometry(s); g.rotateX(-Math.PI / 2); this.chevron = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uA: { value: 1 }, uCam: U.uCam, uBend: U.uBend }, vertexShader: 'varying vec2 v;void main(){v=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'uniform float uA;varying vec2 v;void main(){float e=step(.5,abs(v.x));gl_FragColor=vec4(mix(vec3(1.,.95,.88),vec3(.93,.52,.6),e),uA);}' })); this.chevron.renderOrder = 2; this.scene.add(this.chevron); this.resize();
   }
-  apply(s: Settings) { this.set = { ...s }; const low = s.quality === 'low'; this.world.shadows = !low; this.world.ahead = low ? 88 : 118; this.petals.count(s.reduced ? 10 : low ? RENDER.petalsLow : RENDER.petals); this.burst.scale = s.reduced ? 0.35 : low ? 0.6 : 1; this.pr = 1; this.resize(); }
-  resize() { const w = innerWidth, h = innerHeight; this.asp = w / h; this.r.setPixelRatio(Math.min(devicePixelRatio || 1, this.set.quality === 'low' ? RENDER.lowPixelRatio : RENDER.pixelRatio) * this.pr); this.r.setSize(w, h, false); this.cam.aspect = this.asp; this.overlay.aspect.value = this.asp; this.cut = true; }
-  /** Lower the internal resolution if the device cannot keep up. */
-  adapt(dt: number) { const limit = this.set.quality === 'low' ? 0.05 : 0.024; this.slow = dt > limit ? this.slow + 1 : Math.max(0, this.slow - 1.5); if (this.slow > 80 && this.pr > 0.6) { this.pr *= 0.84; this.slow = 0; this.resize(); this.cut = false; } }
+  readonly phone = matchMedia('(pointer: coarse)').matches; private get tier() { return this.set.quality === 'low' ? DETAIL.low : this.phone ? DETAIL.phone : DETAIL.desktop; }
+  apply(s: Settings) { this.set = { ...s }; const low = s.quality === 'low', T = this.tier; this.world.shadows = !low; this.world.ahead = T.ahead; LOD.near = T.near; LOD.shadow = T.shadow; this.step = 0; this.stuck = false; this.petals.count(s.reduced ? 10 : low ? RENDER.petalsLow : RENDER.petals); this.burst.scale = s.reduced ? 0.35 : low ? 0.6 : 1; this.pr = 1; this.resize(); }
+  resize() { const c = this.r.domElement, w = c.clientWidth || innerWidth, h = c.clientHeight || innerHeight; this.asp = w / h; this.r.setPixelRatio(Math.min(devicePixelRatio || 1, this.tier.pixelRatio) * this.pr); this.r.setSize(w, h, false); this.cam.aspect = this.asp; this.overlay.aspect.value = this.asp; this.cut = true; }
+  private step = 0; private stuck = false; private sum = 0; private count = 0; private was = 0;
+  /** If frames run long, give up detail one step at a time; undo a step that did not help (the browser itself is capped). */
+  adapt(dt: number) {
+    if (this.stuck) return; this.sum += dt; if (++this.count < 75) return; const mean = this.sum / this.count, target = this.set.quality === 'low' ? 0.038 : 0.0195; this.sum = this.count = 0;
+    if (this.was && mean > this.was * 0.93) { this.level_(--this.step); this.stuck = true; return; } this.was = 0; if (mean > target && this.step < 4) { this.was = mean; this.level_(++this.step); }
+  }
+  private level_(n: number) { const T = this.tier; this.pr = [1, 0.84, 0.84, 0.84, 0.68][n]!; this.world.shadows = this.set.quality !== 'low' && n < 2; LOD.near = n < 3 ? T.near : T.near * 0.6; this.world.ahead = n < 3 ? T.ahead : T.ahead * 0.86; this.resize(); this.cut = false; }
   private titleCam(res = false) { const P = this.asp < 0.9; if (res) return P ? { p: V(0, 1.5, 5.6), l: V(0, -0.35, 0), f: 50 } : { p: V(1.0, 1.25, 4.6), l: V(1.0, 0.98, 0), f: 40 }; return P ? { p: V(0, 1.45, 5.0), l: V(0, 0.28, 0), f: 50 } : { p: V(-1.15, 1.25, 4.6), l: V(-1.15, 0.98, 0), f: 40 }; }
   private runCam(x: number, y: number, s: number) { const k = clamp((1.25 - this.asp) / 0.75), z = -(s - this.origin), back = lerp(CAMERA.back, 9.0, k), up = lerp(CAMERA.up, 4.7, k); return { p: V(x * CAMERA.follow, up + y * 0.72, z + back), l: V(x * CAMERA.follow * 0.9, 0.62 + y * 0.72, z - CAMERA.ahead), f: lerp(CAMERA.fov, 66, k) }; }
   reset() { this.face = null; this.faceT = 0; this.level = 0; this.wash = 0; this.hold = 0; this.shake = 0; this.origin = 0; this.begun = 0; this.give = 0; this.overlay.flood.value = 0; this.overlay.flash.value = 0; U.uFoil.value = 0; }
@@ -60,8 +66,8 @@ export class Stage {
       const ry = (1 - e) * Math.PI, tx = sim.lead === 'a' ? -0.52 : 0.52, dirX = Math.sign(laneX(b.lane) - b.x) || 1; lx = lerp(tx, lx, e); fx = lerp(-tx, fx, e);
       L.update(dt, clip, lx, y + hop, Z(ls), ry, { vy: b.vy, dir: sim.stumble > 0 ? this.stumbleDir : dirX, side, geta: sim.power.geta > 0, lantern: this.give <= 0 || this.give > 1.2, rate: over ? 10 : 24 }); F.update(dt, pclip, fx, py + hop, Z(over ? s - 0.5 : fs), ry, { vy: q.air ? 1 : 0, dir: Math.sign(q.x - pv.px) || 1, side: -side, rate: over ? 7 : 22 });
       F.setFade(over ? 0 : clamp(q.w * 1.2 - 0.5) * 0.5 * (Math.abs(fx - lx) < 1 ? 1 : 0)); L.setFade(0); L.setGround(b.support && b.grounded ? y : this.under(sim, s, y)); F.setGround(py > 0.3 && !q.air ? py : 0); L.setFace(this.face || (fly ? 'thrilled' : 'focused')); F.setFace(over ? 'wiped' : this.face === 'thrilled' || this.face === 'proud' ? this.face : sim.steps < 2 ? 'shocked' : 'focused');
-      if (fly) { w.pool('koiGlider').put(x, y + 2.05, Z(s) - 0.35, Math.sin(t * 2.2) * 0.08, 1, '', Math.sin(t * 5) * 0.04); if (py > 0.6) w.pool('koiGlider').put(px, py + 2.05, Z(ps) - 0.35, Math.sin(t * 2.2 + 1) * 0.08); }
-      if (sim.power.paw > 0) w.pool('paw').put(x + 0.62, y + 1.55 + Math.sin(t * 4) * 0.06, Z(s), Math.PI + Math.sin(t * 3) * 0.3, 0.62); if (sim.shield) w.pool('omamori').put(x - 0.56, y + 1.35 + Math.sin(t * 3) * 0.05, Z(s) + 0.1, Math.sin(t * 1.6) * 0.5, 0.52); else if (this.shieldPop > 0) this.glows.put(x, y + 0.9, Z(s), 5 * this.shieldPop, '#F2A9B4');
+      if (fly) { w.pool('koiGlider')?.put(x, y + 2.05, Z(s) - 0.35, Math.sin(t * 2.2) * 0.08, 1, '', Math.sin(t * 5) * 0.04); if (py > 0.6) w.pool('koiGlider')?.put(px, py + 2.05, Z(ps) - 0.35, Math.sin(t * 2.2 + 1) * 0.08); }
+      if (sim.power.paw > 0) w.pool('paw')?.put(x + 0.62, y + 1.55 + Math.sin(t * 4) * 0.06, Z(s), Math.PI + Math.sin(t * 3) * 0.3, 0.62); if (sim.shield) w.pool('omamori')?.put(x - 0.56, y + 1.35 + Math.sin(t * 3) * 0.05, Z(s) + 0.1, Math.sin(t * 1.6) * 0.5, 0.52); else if (this.shieldPop > 0) this.glows.put(x, y + 0.9, Z(s), 5 * this.shieldPop, '#F2A9B4');
       this.chevron.visible = !over && e > 0.6; this.chevron.position.set(lx, Math.max(0, this.under(sim, s, y)) + 0.035, Z(ls) - 0.72); (this.chevron.material as THREE.ShaderMaterial).uniforms.uA!.value = fly ? 0.45 : 0.92;
       // camera
       const c = this.runCam(x, y, s); if (over) { c.p.y -= 0.5; c.p.z -= 0.6; } if (this.cut) { this.pos.copy(c.p); this.look.copy(c.l); this.cam.fov = c.f; this.cut = false; } else if (e < 1) { const T = this.titleCam(), g = smooth(this.begun / 1.05); this.pos.lerpVectors(T.p.setZ(T.p.z - s + this.origin), c.p, g); this.look.lerpVectors(T.l.setZ(T.l.z - s + this.origin), c.l, g); this.cam.fov = lerp(T.f, c.f, g); }
@@ -70,7 +76,8 @@ export class Stage {
       this.overlay.lines.value = damp(this.overlay.lines.value, !this.set.reduced && (fly || sim.claspT > 0) ? 0.8 : 0, 6, dt);
     }
     this.cam.position.copy(this.pos); if (!this.set.reduced && this.shake > 0.01) { this.cam.position.x += Math.sin(t * 61) * this.shake * 0.12; this.cam.position.y += Math.sin(t * 47) * this.shake * 0.1; } this.cam.lookAt(this.look); this.cam.rotateZ(-this.lean); this.cam.updateProjectionMatrix(); U.uCam.value.copy(this.cam.position); void calm;
-    this.burst.update(dt); this.overlay.update(); w.end(); if (!this.mute) this.r.render(this.scene, this.cam);
+    const lite = this.tier.liteRunners && mode !== 'title' && mode !== 'results'; if (lite !== this.lite) { this.lite = lite; this.run.a.detail(lite); this.run.b.detail(lite); }
+    this.burst.update(dt); this.overlay.update(); w.end(); const f = this.mute ? null : w.fresh.pop(); f?.prime(true); if (!this.mute) this.r.render(this.scene, this.cam); f?.prime(false); // first draw of a new model happens here, off to the side
   }
   private under(sim: Sim, s: number, y: number) { let g = 0; for (const o of sim.near) { if (o.dead || Math.abs(sim.body.x - laneX(o.lane)) > o.shape.halfW) continue; const f = frontOf(o, s); for (const p of o.shape.parts) { if (s < f + p.z0 || s > f + p.z1 || (!p.walk && p.rise === undefined)) continue; const h = p.rise !== undefined ? (p.rise * (s - f)) / (p.z1 - p.z0) : p.y1; if (h <= y + 0.3) g = Math.max(g, h); } } return g; }
   /** Sheet 19: the ink rides the bottom edge of the frame, closing in as steps are lost. */

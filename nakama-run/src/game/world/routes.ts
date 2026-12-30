@@ -14,7 +14,10 @@ function moves(b: Body, obs: readonly Obstacle[], v: number): Action[] {
   if (up && (b.grounded || b.vy < -4)) a.push('U'); if (down && b.slideT < 0.3 && (b.grounded || b.vy < -4)) a.push('D'); return a;
 }
 /** Which start bodies can reach `to` standing on the road without a hit? Returns a bit per start, plus the cheapest first move. */
-export function search(starts: Body[], all: readonly Obstacle[], to: number, speed: (s: number) => number, bonus?: (a: Body, b: Body) => number, jump = 1): { mask: number; first: Action; best: Body | null } {
+export function search(...a: Parameters<typeof searchSteps>): Found { const g = searchSteps(...a); for (;;) { const r = g.next(); if (r.done) return r.value; } }
+export interface Found { mask: number; first: Action; best: Body | null }
+/** The same search, pausing after each level so a caller can spread it over several frames. */
+export function* searchSteps(starts: Body[], all: readonly Obstacle[], to: number, speed: (s: number) => number, bonus?: (a: Body, b: Body) => number, jump = 1): Generator<void, Found, void> {
   let level: Node[] = starts.map((b, i) => ({ b: { ...b }, mask: 1 << i, first: '' as Action, cost: 0 })), done = 0, best: Node | null = null, deep: Node | null = null; const out = newOut(), mods = { ...NOM, jump };
   const obs = all.filter((o) => !o.dead && o.s < to + 50 && (o.shape.move || o.s < to + 6));
   for (let depth = 0; level.length && depth < 150; depth++) {
@@ -27,7 +30,7 @@ export function search(starts: Body[], all: readonly Obstacle[], to: number, spe
       if (b.s >= to && b.grounded && (b.y < 0.05 || b.s > to + 18)) { done |= n.mask; if (!best || cost < best.cost) best = { b, mask: n.mask, first, cost }; continue; }
       const k = key(b), old = next.get(k); if (!old) next.set(k, { b, mask: n.mask, first, cost }); else { old.mask |= n.mask; if (cost < old.cost) { old.b = b; old.first = first; old.cost = cost; } }
     }
-    level = [...next.values()]; if (level.length) deep = level.reduce((p, q) => (q.cost < p.cost ? q : p));
+    yield; level = [...next.values()]; if (level.length) deep = level.reduce((p, q) => (q.cost < p.cost ? q : p));
   }
   const pick = best || deep; return { mask: done, first: pick ? pick.first : '', best: best ? best.b : null };
 }

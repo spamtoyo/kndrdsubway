@@ -28,11 +28,11 @@ export function mesh(f, lo, hi, h) {
 }
 const RGB = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 /** parts: { f, lo, hi, h, color | color(p,n), bone | bones(p) → [a,b,w], fx:[tint,glow,type], uv(p,n), keep } */
-export async function bake(parts, { ao = true, error = 0.0026 } = {}) {
+export async function bake(parts, { ao = true, error = 0.0026, light = 1 } = {}) {
   await MeshoptSimplifier.ready; const pos = [], nor = [], col = [], fx = [], uv = [], skin = [], idx = []; const solid = parts.filter((p) => !p.noAo);
   for (const p of parts) {
-    let m = mesh(p.f, p.lo, p.hi, p.h || 0.011); if (!m.T.length) { console.warn('empty part', p.name); continue; }
-    const [T] = MeshoptSimplifier.simplifyWithAttributes(m.T, m.P, 3, m.N, 3, [0.07, 0.07, 0.07], null, Math.floor((m.T.length / 3) * (p.keep ?? 0.12) * 0.42) * 3, p.error ?? error, ['ErrorAbsolute']); const map = new Map(), off = pos.length / 3;
+    const m = (p.cache ||= mesh(p.f, p.lo, p.hi, p.h || 0.011)); if (!m.T.length) { console.warn('empty part', p.name); continue; }
+    const [T] = MeshoptSimplifier.simplifyWithAttributes(m.T, m.P, 3, m.N, 3, [0.07, 0.07, 0.07], null, Math.floor((m.T.length / 3) * (p.keep ?? 0.12) * 0.42 * light) * 3, (p.error ?? error) * (light < 1 ? 3.2 : 1), ['ErrorAbsolute']); const map = new Map(), off = pos.length / 3;
     for (const v of T) { let q = map.get(v); if (q === undefined) { q = map.size; map.set(v, q); const P = [m.P[v * 3], m.P[v * 3 + 1], m.P[v * 3 + 2]], N = [m.N[v * 3], m.N[v * 3 + 1], m.N[v * 3 + 2]]; let c = typeof p.color === 'function' ? p.color(P, N) : p.color; if (typeof c === 'string') c = RGB(c);
         if (ao) { let o = 0; for (const [d, w] of [[0.02, 0.5], [0.05, 0.32], [0.1, 0.18]]) { let s = 9; for (const q2 of solid) { if (P[0] < q2.lo[0] - 0.12 || P[0] > q2.hi[0] + 0.12 || P[1] < q2.lo[1] - 0.12 || P[1] > q2.hi[1] + 0.12 || P[2] < q2.lo[2] - 0.12 || P[2] > q2.hi[2] + 0.12) continue; s = min(s, q2.f(P[0] + N[0] * d, P[1] + N[1] * d, P[2] + N[2] * d)); } o += w * clamp(1 - s / d); } const k = 1 - clamp(o) * (p.aoAmount ?? 0.42); c = [c[0] * mix(1, k, 0.86), c[1] * k, c[2] * mix(1, k, 0.95)]; }
         pos.push(...P); nor.push(...N); col.push(...c.map((q3) => clamp(q3))); fx.push(...(p.fx || [0, 0, 0])); uv.push(...(p.uv ? p.uv(P, N) : [9, 9])); skin.push(...(p.bones ? p.bones(P) : [p.bone || 0, p.bone || 0, 1])); } idx.push(off + q); }

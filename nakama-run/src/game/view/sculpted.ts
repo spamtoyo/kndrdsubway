@@ -11,9 +11,11 @@ export function decode(buf: ArrayBuffer, extra?: Geo, scale = 1): THREE.BufferGe
 /** Single-file builds embed the models, so read those without a request. */
 const embedded = (url: string) => { const s = atob(url.slice(url.indexOf(',') + 1)), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; };
 export const fetchModel = (url: string): Promise<ArrayBuffer> => url.startsWith('data:') ? Promise.resolve(url).then(embedded) : fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); });
-const files = import.meta.glob<string>('./models/*.bin', { query: '?url', import: 'default', eager: true });
+const files = import.meta.glob<string>('./models/**/*.bin', { query: '?url', import: 'default', eager: true });
 /** Props with a sculpted mesh: factory name → [file, scale] */
 const PROP: Record<string, [string, number]> = { truck: ['truck', 1], van: ['van', 1], tuner: ['tuner', 1], hatch: ['hatch', 1], koiGlider: ['koiGlider', 1], koi: ['koiGlider', 0.42], fox: ['fox', 1], paw: ['paw', 1], sakura: ['sakura', 1.12], sakuraLow: ['sakuraLow', 1.12], pine: ['pine', 1] };
 export const sculptedUrl = (n: string) => files[`./models/${n}.bin`];
 const cache = new Map<string, Promise<ArrayBuffer>>();
+/** The distance version of a prop, baked by tools/lod.mjs. */
+export function lodProp(factory: string): Promise<THREE.BufferGeometry> | null { const url = sculptedUrl(`lod/${factory}`); return url ? fetchModel(url).then((b) => decode(b)) : null; }
 export function sculptedProp(factory: string): Promise<THREE.BufferGeometry> | null { const p = PROP[factory], url = p && sculptedUrl(p[0]); if (!p || !url) return null; let b = cache.get(url); if (!b) cache.set(url, (b = fetchModel(url))); return b.then((x) => decode(x, undefined, p[1])); }

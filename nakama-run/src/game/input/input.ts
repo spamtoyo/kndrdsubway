@@ -17,5 +17,6 @@ export function bindInput(surface: HTMLElement, on: InputTarget): () => void {
   add(surface, 'pointerdown', (e: PointerEvent) => { if (!start) start = { x: e.clientX, y: e.clientY, t: e.timeStamp, id: e.pointerId }; });
   add(surface, 'pointermove', (e: PointerEvent) => { if (!start || start.id !== e.pointerId) return; const dx = e.clientX - start.x, dy = e.clientY - start.y; if (e.timeStamp - start.t > SWIPE.ms) { start = { ...start, x: NaN }; return; } if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE.px || !Number.isFinite(dx)) return; start = { ...start, x: NaN }; if (on.playing()) on.act(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : dy > 0 ? 'D' : 'U'); });
   const end = (e: PointerEvent) => { if (start?.id === e.pointerId) start = null; }; add(window, 'pointerup', end); add(window, 'pointercancel', end); add(surface, 'contextmenu', (e: Event) => e.preventDefault());
+  for (const n of ['touchmove', 'gesturestart']) add(surface, n, (e: Event) => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // no rubber-banding or pinch on iOS
   return () => off.forEach((f) => f());
 }

@@ -1,8 +1,8 @@
 // The two friends, from Sheets 02, 03, 04 and 12: modelled, rigged and posed in code.
 import { PALETTE as K, type LeadId } from '../config';
 import { damp } from '../rng';
-import { FACES, faceAtlas, propAtlas, type Face } from './art2d';
-import { Geo } from './geo';
+import { FACES, faceAtlas, type Face } from './art2d';
+import { Geo, compact } from './geo';
 import { decode, fetchModel, sculptedUrl } from './sculpted';
 import { THREE, toonSet, type ToonSet } from './toon';
 const H = Math.PI / 2, PI = Math.PI;
@@ -36,18 +36,21 @@ const POSES: Record<Clip, (p: Pose, o: Required<PoseIn>) => void> = {
   Cheer(p, o) { POSES.Idle(p, o); const w = Math.sin(o.t * 6); p.root![1] = Math.max(0, w) * 0.1; p.uaR = [2.8, 0, 0.35 + w * 0.12]; p.faR = [0.25, 0, 0]; p.uaL = [0.6, 0, -0.5]; p.faL = [1.6, 0, 0.5]; },
 };
 const blank = (): Pose => ({ root: [0, 0, 0, 0, 0, 0], ...Object.fromEntries(NAMES.map((n) => [n, [0, 0, 0]])) });
-export interface RunnerView { readonly ready: Promise<void>; readonly group: THREE.Group; phase: number; setFace(f: Face): void; setGround(y: number): void; setFade(v: number): void; update(dt: number, clip: Clip, x: number, y: number, z: number, ry: number, o?: PoseIn & { geta?: boolean; lantern?: boolean; rate?: number }): void; hand(side: number, out: THREE.Vector3): THREE.Vector3; dispose(): void }
+export interface RunnerView { readonly ready: Promise<void>; readonly group: THREE.Group; phase: number; setFace(f: Face): void; setGround(y: number): void; setFade(v: number): void; detail(lite: boolean): void; update(dt: number, clip: Clip, x: number, y: number, z: number, ry: number, o?: PoseIn & { geta?: boolean; lantern?: boolean; rate?: number }): void; hand(side: number, out: THREE.Vector3): THREE.Vector3; dispose(): void }
 export class ProceduralRunner implements RunnerView {
-  readonly group = new THREE.Group(); phase = 0; private m: ToonSet; private j: Record<string, THREE.Object3D> = {}; private root = new THREE.Object3D(); private inv: THREE.Matrix4[]; private cur = blank(); private t = 0; private geta = 0; private geo: THREE.BufferGeometry | null = null; private gone = false; /** resolves when the mesh is on screen */ readonly ready: Promise<void>; private tex: THREE.Texture;
-  constructor(readonly who: LeadId) {
-    const a = faceAtlas(who), p = propAtlas(), g = (a.image as HTMLCanvasElement).getContext('2d')!, src = p.image as HTMLCanvasElement; this.tex = a; // borrow two decals from the prop atlas so a runner needs one texture
-    g.drawImage(src, 0, 384, 128, 128, 0, 512, 128, 128); g.drawImage(src, 256, 128, 128, 128, 128, 512, 128, 128); p.dispose();
+  readonly group = new THREE.Group(); phase = 0; private m: ToonSet; private j: Record<string, THREE.Object3D> = {}; private root = new THREE.Object3D(); private inv: THREE.Matrix4[]; private cur = blank(); private t = 0; private geta = 0; private geo: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null; private meshes: THREE.Mesh[] = []; private lite = false; private gone = false; /** resolves when the mesh is on screen */ readonly ready: Promise<void>; private tex: THREE.Texture;
+  constructor(readonly who: LeadId, decals: THREE.Texture) {
+    const a = faceAtlas(who), p = decals, g = (a.image as HTMLCanvasElement).getContext('2d')!, src = p.image as HTMLCanvasElement; this.tex = a; // borrow two decals from the prop atlas so a runner needs one texture
+    g.drawImage(src, 0, 384, 128, 128, 0, 512, 128, 128); g.drawImage(src, 256, 128, 128, 128, 128, 512, 128, 128);
     this.m = toonSet({ rig: NAMES.length, outline: 0.0135, kind: 0.5, atlas: a });
-    this.ready = fetchModel(sculptedUrl(`runner-${who}`)!).then((buf) => { if (this.gone) return; this.geo = decode(buf, extras()); [this.m.fill, this.m.line, this.m.shade].forEach((mat, i) => { const x = new THREE.Mesh(this.geo!, mat); x.frustumCulled = false; if (i === 2) x.renderOrder = 1; this.group.add(x); }); });
+    const load = (suffix: string) => fetchModel(sculptedUrl(`runner-${who}${suffix}`)!).then((buf) => compact(decode(buf, extras()), true));
+    this.ready = Promise.all([load(''), load('-lite')]).then(([full, lite]) => { if (this.gone) return; this.geo = [full, lite]; this.meshes = [this.m.fill, this.m.line, this.m.shade].map((mat, i) => { const x = new THREE.Mesh(i === 2 ? lite : full, mat); x.frustumCulled = false; if (i === 2) x.renderOrder = 9; this.group.add(x); return x; }); this.detail(this.lite); });
     for (const n of NAMES) { const [par, x, y, z] = J[n]!, o = new THREE.Object3D(), q = par ? J[par]! : [null, 0, 0, 0]; o.position.set(x - (q[1] as number), y - (q[2] as number), z - (q[3] as number)); this.j[n] = o; (par ? this.j[par]! : this.root).add(o); }
     this.inv = NAMES.map((n) => new THREE.Matrix4().makeTranslation(-J[n]![1], -J[n]![2], -J[n]![3])); this.setFace('focused');
   }
   setFace(f: Face) { const i = FACES.indexOf(f); this.m.face.set((i % 4) * 0.25, -Math.floor(i / 4) * 0.25); }
+  /** the light mesh is a third of the triangles and looks the same at running distance */
+  detail(lite: boolean) { this.lite = lite; if (this.geo) for (const x of this.meshes.slice(0, 2)) x.geometry = this.geo[lite ? 1 : 0]; }
   setFade(v: number) { this.m.fade.value = v; }
   setGround(y: number) { this.m.groundY.value = y; }
   update(dt: number, clip: Clip, x: number, y: number, z: number, ry: number, o: PoseIn & { geta?: boolean; lantern?: boolean; rate?: number } = {}) {
@@ -58,5 +61,5 @@ export class ProceduralRunner implements RunnerView {
     for (const n of NAMES) { const a = C[n]!; this.j[n]!.rotation.set(a[0]!, a[1]!, a[2]!, 'YXZ'); } this.root.updateMatrixWorld(true); NAMES.forEach((n, i) => this.m.bones[i]!.multiplyMatrices(this.j[n]!.matrixWorld, this.inv[i]!));
   }
   hand(side: number, out: THREE.Vector3) { return out.set(side * 0.005, -0.18, 0).applyMatrix4(this.j[side > 0 ? 'faR' : 'faL']!.matrixWorld); }
-  dispose() { this.gone = true; this.geo?.dispose(); this.tex.dispose(); this.m.fill.dispose(); this.m.line.dispose(); this.m.shade.dispose(); }
+  dispose() { this.gone = true; this.geo?.forEach((g) => g.dispose()); this.tex.dispose(); this.m.fill.dispose(); this.m.line.dispose(); this.m.shade.dispose(); }
 }

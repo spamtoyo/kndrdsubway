@@ -59,6 +59,20 @@ Failing route tests print the seed and distance.
 
 The runners, vehicles, trees, koi, fox and paw are sculpted in code under `tools/sculpt/` and baked to `src/game/view/models/*.bin`. Everything else is built at load by `props.ts`.
 
+## Phone performance
+
+`DETAIL` in `config.ts` sets what desktop, phones and Reduced quality draw. Touch devices get the phone level automatically: distance models from 28 m, light runner meshes during play, a shorter street and a 60 fps cap. If frames still run long, `Stage.adapt` gives up resolution, then shadows, then distance, and undoes a step that did not help.
+
+Measured at 390×844 over 660 m, with the CPU slowed 4×:
+
+| | Before | Now |
+|---|---|---|
+| Triangles per frame, median / peak | 600k / 781k | 242k / 366k |
+| Longest frame of script work | 48 ms | 15 ms |
+| Frames over 16 ms of script work | 8 | 0 |
+
+After changing `props.ts` or a sculpted prop, run `node tools/lod.mjs [name,…]` to refresh its distance version.
+
 ## Choices that differ from the design defaults
 
 | Default | Now | Why |
@@ -70,7 +84,7 @@ The runners, vehicles, trees, koi, fox and paw are sculpted in code under `tools
 
 ## Known gaps
 
-- Frame rate has not been measured on a phone. Busy shopping-street frames submit about 0.8 million triangles at high quality. Resolution drops automatically if frames run long, and Reduced quality removes shadows, shortens the view and halves the frame rate.
+- Frame rate has not been measured on a real phone. See Phone performance for what has been measured.
 - Replacing a *runner* with a rigged GLB and named clips is not implemented. Poses are procedural.
 - Trains, rail track, level crossing and station from Sheets 05 and 07 are not built.
 - Sound is synthesised and has not been reviewed by ear.

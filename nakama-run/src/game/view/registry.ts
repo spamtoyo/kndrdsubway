@@ -2,7 +2,8 @@
 // Units are metres, +Y up. `size` is width × height × depth and is what an imported model is scaled to fit.
 import { THREE } from './toon';
 import { PROPS, buildProp } from './props';
-import { sculptedProp } from './sculpted';
+import { compact } from './geo';
+import { lodProp, sculptedProp } from './sculpted';
 export type Pivot = 'ground-front' | 'ground-center' | 'center';
 export interface Asset { factory: string; size: [number, number, number]; pivot: Pivot; collider: string | null; glb?: string; /** turn applied once so the model faces -Z */ yaw?: number }
 const hazard = (factory: string, size: Asset['size'], collider = factory): Asset => ({ factory, size, pivot: 'ground-front', collider });
@@ -24,10 +25,13 @@ export function adoptModel(root: THREE.Object3D, a: Asset): THREE.BufferGeometry
   for (let i = 0; i < pos.length; i += 3) { pos[i] = (pos[i]! - mid.x) * k; pos[i + 1] = (pos[i + 1]! - (a.pivot === 'center' ? mid.y : box.min.y)) * k; pos[i + 2] = (pos[i + 2]! - (a.pivot === 'ground-front' ? box.max.z : mid.z)) * k; }
   const g = new THREE.BufferGeometry(), f = (n: string, d: number[], s: number) => g.setAttribute(n, new THREE.Float32BufferAttribute(d, s)), N = pos.length / 3; f('position', pos, 3); f('normal', nor, 3); f('aSm', nor, 3); f('aCol', col, 3); f('aFx', new Array(N * 3).fill(0), 3); f('aUv', new Array(N * 2).fill(0), 2); f('aSkin', new Array(N * 3).fill(0), 3); g.setIndex(idx); return g;
 }
-/** Procedural geometry now; if the asset names a GLB, `replace` is called once when it has loaded. A missing file is asked for once. */
-export function geometryFor(factory: string, replace: (g: THREE.BufferGeometry) => void): THREE.BufferGeometry {
-  const a = byFactory.get(factory); if (a?.glb) { const url = a.glb; import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync(url)).then((m) => replace(adoptModel(m.scene, a))).catch((e) => console.info(`[assets] ${url} not used, keeping the built-in model: ${(e as Error).message}`)); }
-  else void sculptedProp(factory)?.then(replace, (e) => console.info(`[assets] sculpted ${factory} not loaded: ${(e as Error).message}`));
-  return buildProp(factory);
+const cache = new Map<string, Promise<[THREE.BufferGeometry, THREE.BufferGeometry]>>();
+/** The near and distance models for a prop. A GLB wins over the sculpted mesh, which wins over the kit model; a missing GLB is asked for once. */
+export function modelsFor(factory: string): Promise<[THREE.BufferGeometry, THREE.BufferGeometry]> {
+  let p = cache.get(factory); if (p) return p; const a = byFactory.get(factory), note = (what: string) => (e: unknown) => { console.info(`[assets] ${what} not used, keeping the built-in model: ${(e as Error).message}`); return null; };
+  const glb = a?.glb ? import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync(a.glb!)).then((m) => adoptModel(m.scene, a)).catch(note(a.glb)) : Promise.resolve(null);
+  p = glb.then(async (g) => { if (g) return [g, g] as [THREE.BufferGeometry, THREE.BufferGeometry]; const near = (await sculptedProp(factory)?.catch(note(factory))) || buildProp(factory), far = (await lodProp(factory)?.catch(note(factory))) || near; return [near, far] as [THREE.BufferGeometry, THREE.BufferGeometry]; }).then(([n, f]) => [compact(n), f === n ? n : compact(f)]);
+  cache.set(factory, p); return p;
 }
+export const forgetModels = () => cache.clear();
 export const propOptions = (n: string) => PROPS[n]!;
