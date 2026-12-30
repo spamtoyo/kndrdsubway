@@ -1,0 +1,1 @@
+{ "name": "kndrd-nakama-run", "private": true, "type": "module", "scripts": { "start": "npx --yes http-server -c-1 -p 5173 .", "test": "node tests/sim.test.mjs" } }
