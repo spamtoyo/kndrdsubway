@@ -8,7 +8,9 @@ export function decode(buf: ArrayBuffer, extra?: Geo, scale = 1): THREE.BufferGe
   const sm = nor.slice(); if (extra) { pos.set(extra.p, V * 3); nor.set(extra.n, V * 3); col.set(extra.c, V * 3); fx.set(extra.fx, V * 3); uv.set(extra.uv, V * 2); skin.set(extra.b, V * 3); sm.set(extra.sm, V * 3); extra.i.forEach((v, i) => { idx[I + i] = v + V; }); }
   const g = new THREE.BufferGeometry(), A = (k: string, a: Float32Array, s: number) => g.setAttribute(k, new THREE.BufferAttribute(a, s)); A('position', pos, 3); A('normal', nor, 3); A('aSm', sm, 3); A('aCol', col, 3); A('aFx', fx, 3); A('aUv', uv, 2); A('aSkin', skin, 3); g.setIndex(new THREE.BufferAttribute(idx, 1)); return g;
 }
-export const fetchModel = (url: string) => fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); });
+/** Single-file builds embed the models, so read those without a request. */
+const embedded = (url: string) => { const s = atob(url.slice(url.indexOf(',') + 1)), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer; };
+export const fetchModel = (url: string): Promise<ArrayBuffer> => url.startsWith('data:') ? Promise.resolve(url).then(embedded) : fetch(url).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.arrayBuffer(); });
 const files = import.meta.glob<string>('./models/*.bin', { query: '?url', import: 'default', eager: true });
 /** Props with a sculpted mesh: factory name → [file, scale] */
 const PROP: Record<string, [string, number]> = { truck: ['truck', 1], van: ['van', 1], tuner: ['tuner', 1], hatch: ['hatch', 1], koiGlider: ['koiGlider', 1], koi: ['koiGlider', 0.42], fox: ['fox', 1], paw: ['paw', 1], sakura: ['sakura', 1.12], sakuraLow: ['sakuraLow', 1.12], pine: ['pine', 1] };

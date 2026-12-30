@@ -15,6 +15,7 @@ npm run dev
 | `npm run typecheck` | TypeScript, strict |
 | `npm test` | Headless simulation, generator, route and partner tests |
 | `npm run build` | Type check and production build in `dist/` |
+| `npm run build:single` | The whole game as one HTML file, `dist-single/index.html` |
 | `npm run preview` | Serve the build |
 | `npm run smoke` | Browser checks at 390×844, 844×390 and 1440×900. Run `build` first. Needs Playwright with Chromium |
 | `node tools/sculpt/runners.mjs [a\|b]` | Re-bake a runner after editing it |

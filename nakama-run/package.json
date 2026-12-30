@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && node tools/single.mjs",
     "preview": "vite preview",
     "smoke": "node tests/browser/smoke.mjs"
   },
