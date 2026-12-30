@@ -1,0 +1,26 @@
+{
+  "name": "kndrd-nakama-run",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "smoke": "node tests/browser/smoke.mjs"
+  },
+  "dependencies": {
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@fontsource/inter": "^6.0.1",
+    "@fontsource/saira": "^6.0.1",
+    "@types/three": "^0.186.0",
+    "meshoptimizer": "^1.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
